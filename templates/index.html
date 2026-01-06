@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face Recognition & Object Detection</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="logo">
+                    <span class="logo-icon">👁️</span>
+                    <h1>Vision AI</h1>
+                </div>
+                <div class="header-status">
+                    <span class="status-dot active"></span>
+                    <span>Live</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Video Feed Section -->
+            <section class="video-section">
+                <div class="video-container">
+                    <img id="video-feed" src="{{ url_for('video_feed') }}" alt="Live Camera Feed">
+                    <div class="video-overlay" id="video-overlay">
+                        <div class="overlay-content">
+                            <div class="spinner"></div>
+                            <p>Loading camera...</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="video-info">
+                    <div class="info-item">
+                        <span class="info-label">Detection</span>
+                        <span class="info-value" id="detection-status">Active</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Faces</span>
+                        <span class="info-value" id="face-count">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="info-label">Objects</span>
+                        <span class="info-value" id="object-count">-</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Sidebar -->
+            <aside class="sidebar">
+                <!-- Registration Card -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Face Registration</h2>
+                    </div>
+                    <div class="card-body">
+                        <div id="registration-default">
+                            <p class="card-text">Register a new face by capturing 20 sample images.</p>
+                            <button id="btn-start-registration" class="btn btn-primary">
+                                <span class="btn-icon">📷</span>
+                                Start Registration
+                            </button>
+                        </div>
+
+                        <div id="registration-progress" style="display: none;">
+                            <div class="progress-container">
+                                <div class="progress-bar">
+                                    <div class="progress-fill" id="progress-fill"></div>
+                                </div>
+                                <p class="progress-text"><span id="capture-count">0</span> / <span
+                                        id="capture-target">20</span></p>
+                            </div>
+                            <p class="card-text">Look at the camera and move slightly...</p>
+                            <button id="btn-cancel-registration" class="btn btn-secondary">Cancel</button>
+                        </div>
+
+                        <div id="registration-complete" style="display: none;">
+                            <div class="success-icon">✅</div>
+                            <p class="card-text">Images captured successfully!</p>
+                            <div class="input-group">
+                                <label for="person-name">Enter Name:</label>
+                                <input type="text" id="person-name" placeholder="e.g., John Doe" class="input">
+                            </div>
+                            <div class="button-group">
+                                <button id="btn-save-registration" class="btn btn-primary">Save</button>
+                                <button id="btn-discard-registration" class="btn btn-secondary">Discard</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Registered Persons Card -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Registered Persons</h2>
+                        <span class="badge" id="person-count">{{ registered_persons|length }}</span>
+                    </div>
+                    <div class="card-body">
+                        <ul class="person-list" id="person-list">
+                            {% if registered_persons %}
+                            {% for person in registered_persons %}
+                            <li class="person-item">
+                                <span class="person-avatar">{{ person[0]|upper }}</span>
+                                <span class="person-name">{{ person }}</span>
+                            </li>
+                            {% endfor %}
+                            {% else %}
+                            <li class="person-item empty">
+                                <span class="empty-text">No registered persons yet</span>
+                            </li>
+                            {% endif %}
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Controls Card -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Controls</h2>
+                    </div>
+                    <div class="card-body">
+                        <button id="btn-recompute" class="btn btn-secondary btn-full">
+                            <span class="btn-icon">🔄</span>
+                            Recompute Embeddings
+                        </button>
+                    </div>
+                </div>
+            </aside>
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>Face Recognition with InsightFace • Object Detection with YOLOv8</p>
+        </footer>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+
+    <script>
+        // DOM Elements
+        const videoFeed = document.getElementById('video-feed');
+        const videoOverlay = document.getElementById('video-overlay');
+        const btnStartRegistration = document.getElementById('btn-start-registration');
+        const btnCancelRegistration = document.getElementById('btn-cancel-registration');
+        const btnSaveRegistration = document.getElementById('btn-save-registration');
+        const btnDiscardRegistration = document.getElementById('btn-discard-registration');
+        const btnRecompute = document.getElementById('btn-recompute');
+        const registrationDefault = document.getElementById('registration-default');
+        const registrationProgress = document.getElementById('registration-progress');
+        const registrationComplete = document.getElementById('registration-complete');
+        const captureCount = document.getElementById('capture-count');
+        const progressFill = document.getElementById('progress-fill');
+        const personNameInput = document.getElementById('person-name');
+        const personList = document.getElementById('person-list');
+        const personCount = document.getElementById('person-count');
+        const toast = document.getElementById('toast');
+
+        let registrationInterval = null;
+
+        // Video feed loading and error handling
+        function initVideoFeed() {
+            const timestamp = new Date().getTime();
+            videoFeed.src = `/video_feed?t=${timestamp}`;
+        }
+
+        videoFeed.onload = () => {
+            videoOverlay.style.display = 'none';
+        };
+
+        videoFeed.onerror = () => {
+            console.log('Video feed error, retrying...');
+            setTimeout(initVideoFeed, 2000);
+        };
+
+        // Initialize video feed on page load
+        initVideoFeed();
+
+        // Show toast notification
+        function showToast(message, type = 'info') {
+            toast.textContent = message;
+            toast.className = `toast show ${type}`;
+            setTimeout(() => {
+                toast.className = 'toast';
+            }, 3000);
+        }
+
+        // Start registration
+        btnStartRegistration.addEventListener('click', async () => {
+            try {
+                const response = await fetch('/api/register/start', { method: 'POST' });
+                const data = await response.json();
+
+                if (data.error) {
+                    showToast(data.error, 'error');
+                    return;
+                }
+
+                registrationDefault.style.display = 'none';
+                registrationProgress.style.display = 'block';
+                registrationComplete.style.display = 'none';
+
+                // Start polling for status
+                registrationInterval = setInterval(checkRegistrationStatus, 500);
+
+            } catch (error) {
+                showToast('Failed to start registration', 'error');
+            }
+        });
+
+        // Check registration status
+        async function checkRegistrationStatus() {
+            try {
+                const response = await fetch('/api/register/status');
+                const data = await response.json();
+
+                captureCount.textContent = data.captured;
+                progressFill.style.width = `${(data.captured / data.target) * 100}%`;
+
+                if (data.complete) {
+                    clearInterval(registrationInterval);
+                    registrationProgress.style.display = 'none';
+                    registrationComplete.style.display = 'block';
+                }
+            } catch (error) {
+                console.error('Failed to check status:', error);
+            }
+        }
+
+        // Cancel registration
+        btnCancelRegistration.addEventListener('click', async () => {
+            clearInterval(registrationInterval);
+
+            try {
+                await fetch('/api/register/cancel', { method: 'POST' });
+            } catch (error) {
+                console.error('Failed to cancel:', error);
+            }
+
+            registrationDefault.style.display = 'block';
+            registrationProgress.style.display = 'none';
+            registrationComplete.style.display = 'none';
+        });
+
+        // Save registration
+        btnSaveRegistration.addEventListener('click', async () => {
+            const name = personNameInput.value.trim();
+
+            if (!name) {
+                showToast('Please enter a name', 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/register/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+
+                const data = await response.json();
+
+                if (data.error) {
+                    showToast(data.error, 'error');
+                    return;
+                }
+
+                showToast(`Successfully registered ${data.name}!`, 'success');
+                personNameInput.value = '';
+
+                registrationDefault.style.display = 'block';
+                registrationComplete.style.display = 'none';
+
+                // Refresh person list
+                refreshPersonList();
+
+            } catch (error) {
+                showToast('Failed to save registration', 'error');
+            }
+        });
+
+        // Discard registration
+        btnDiscardRegistration.addEventListener('click', async () => {
+            try {
+                await fetch('/api/register/cancel', { method: 'POST' });
+            } catch (error) {
+                console.error('Failed to cancel:', error);
+            }
+
+            personNameInput.value = '';
+            registrationDefault.style.display = 'block';
+            registrationComplete.style.display = 'none';
+        });
+
+        // Recompute embeddings
+        btnRecompute.addEventListener('click', async () => {
+            btnRecompute.disabled = true;
+            btnRecompute.innerHTML = '<span class="btn-icon">⏳</span> Processing...';
+
+            try {
+                const response = await fetch('/api/recompute_embeddings', { method: 'POST' });
+                const data = await response.json();
+
+                if (data.status === 'success') {
+                    showToast('Embeddings recomputed successfully!', 'success');
+                } else {
+                    showToast('Failed to recompute embeddings', 'error');
+                }
+            } catch (error) {
+                showToast('Failed to recompute embeddings', 'error');
+            }
+
+            btnRecompute.disabled = false;
+            btnRecompute.innerHTML = '<span class="btn-icon">🔄</span> Recompute Embeddings';
+        });
+
+        // Refresh person list
+        async function refreshPersonList() {
+            try {
+                const response = await fetch('/api/persons');
+                const data = await response.json();
+
+                personCount.textContent = data.persons.length;
+
+                if (data.persons.length === 0) {
+                    personList.innerHTML = '<li class="person-item empty"><span class="empty-text">No registered persons yet</span></li>';
+                } else {
+                    personList.innerHTML = data.persons.map(person => `
+                        <li class="person-item">
+                            <span class="person-avatar">${person[0].toUpperCase()}</span>
+                            <span class="person-name">${person}</span>
+                        </li>
+                    `).join('');
+                }
+            } catch (error) {
+                console.error('Failed to refresh person list:', error);
+            }
+        }
+    </script>
+</body>
+
+</html>

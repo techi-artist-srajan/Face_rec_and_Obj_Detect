@@ -1,0 +1,22 @@
+# Face Recognition & Object Detection Application
+# Python 3.8+ required
+
+# Web Framework
+flask>=2.3.0
+
+# Computer Vision
+opencv-python>=4.8.0
+
+# Face Recognition
+insightface>=0.7.3
+onnxruntime>=1.15.0
+
+# Object Detection (YOLOv8)
+ultralytics>=8.0.0
+
+# Utilities
+numpy>=1.24.0
+
+# Performance Optimizations
+openvino>=2023.0.0
+mediapipe>=0.10.0
